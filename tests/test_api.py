@@ -94,7 +94,7 @@ async def test_widget_endpoint_matches_exact_contract(client: httpx.AsyncClient)
             {"title": "Crafty", "text": "Online", "subtext": "WebUI"},
             {"title": "Minecraft", "text": "2/10", "subtext": "Spieler online"},
             {"title": "Playit", "text": "Online", "subtext": "WebUI"},
-            {"title": "Tunnel", "text": "Unbekannt", "subtext": "End-to-End"},
+            {"title": "Tunnel", "text": "Nicht konfiguriert", "subtext": "Playit"},
         ],
     }
 

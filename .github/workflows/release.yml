@@ -60,4 +60,5 @@ jobs:
           cache-from: type=gha,scope=mafl-status
           cache-to: type=gha,scope=mafl-status,mode=max
       - name: Record multi-platform image digest
-        run: echo "GHCR digest: ${{ steps.build.outputs.digest }}"
+        run: |
+          echo "GHCR digest: ${{ steps.build.outputs.digest }}"
