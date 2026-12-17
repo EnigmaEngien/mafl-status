@@ -1,0 +1,1 @@
+"""MaFl Status application package."""

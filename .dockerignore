@@ -1,0 +1,13 @@
+.a0proj/
+.env
+.env.*
+.git/
+.github/
+.gitignore
+.pytest_cache/
+**/__pycache__/
+**/*.py[cod]
+*.md
+AGENTS.md
+Dockerfile
+requirements*.in

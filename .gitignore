@@ -1,0 +1,11 @@
+.a0proj/
+.env
+.env.*
+!.env.example
+.pytest_cache/
+.venv/
+__pycache__/
+*.py[cod]
+.coverage
+htmlcov/
+.DS_Store
