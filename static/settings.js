@@ -44,7 +44,7 @@ function settingsMessage(message, isError = false) {
 
 async function settingsRequest(method, payload) {
   const key = view.key.value;
-  if (!key) throw new Error("Bitte zuerst den MaFl-Einstellungsschlüssel eingeben.");
+  if (!key) throw new Error("Bitte zuerst den Einstellungsschlüssel eingeben.");
   const controller = new AbortController();
   const timeout = window.setTimeout(() => controller.abort(), 15000);
   try {

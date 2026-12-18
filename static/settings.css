@@ -2,19 +2,16 @@
 .nav-button { padding: 7px 10px; border: 1px solid transparent; border-radius: var(--control-radius); background: transparent; color: var(--secondary); cursor: pointer; font-size: 13px; }
 .nav-button:hover, .nav-button.active { border-color: var(--line-strong); background: var(--raised); color: var(--text); }
 .nav-button:focus-visible, .primary-button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.settings-view { max-width: 960px; margin: 0 auto; padding: 40px 0 64px; }
-.settings-intro { margin-bottom: 32px; }
-.settings-kicker { margin: 0 0 8px; color: var(--accent); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; }
-.settings-intro h1 { margin: 0; font-size: 32px; font-weight: 500; }
-.settings-intro > p:last-child { margin: 12px 0 0; color: var(--secondary); font-size: 14px; }
+.settings-view { max-width: 960px; margin: 0 auto; padding: 32px 0 64px; }
 .settings-unlock, .settings-section { padding: 24px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
 .settings-unlock { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; align-items: center; margin-bottom: 24px; }
 .settings-unlock h2, .settings-section-heading h2 { margin: 0; font-size: 16px; font-weight: 500; }
 .settings-unlock p { margin: 8px 0 0; color: var(--secondary); font-size: 12px; line-height: 1.55; }
+.settings-unlock code { color: var(--text); font-family: ui-monospace, "Cascadia Mono", monospace; font-size: 11px; }
 .unlock-form > label { display: block; margin-bottom: 8px; color: var(--secondary); font-size: 12px; }
 .unlock-controls { display: flex; gap: 8px; }
-.primary-button { min-height: 40px; padding: 9px 16px; border: 1px solid var(--button); border-radius: var(--control-radius); background: var(--button); color: var(--button-text); cursor: pointer; font-size: 13px; font-weight: 600; }
-.primary-button:hover { background: #f0f4f1; }
+.primary-button { min-height: 40px; padding: 9px 16px; border: 1px solid var(--accent); border-radius: var(--control-radius); background: var(--accent); color: var(--button-text); cursor: pointer; font-size: 13px; font-weight: 600; }
+.primary-button:hover { border-color: #8af0b8; background: #8af0b8; }
 .primary-button:disabled { cursor: wait; opacity: .6; }
 .settings-form fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .settings-section { margin-top: 20px; }
@@ -45,6 +42,5 @@
 @media (max-width: 420px) {
   .unlock-controls { flex-direction: column; }
   .brand { gap: 6px; }
-  .brand-light { display: none; }
   .nav-button { padding: 7px 8px; font-size: 12px; }
 }

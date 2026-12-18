@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#090a0a">
-  <meta name="description" content="MaFl Status – das lesende Dashboard für Crafty, Minecraft und Playit.">
-  <title>MaFl Status</title>
+  <meta name="description" content="Serverstatus – das lesende Dashboard für Crafty, Minecraft und Playit.">
+  <title>Serverstatus</title>
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
   <link rel="stylesheet" href="/settings.css">
@@ -15,9 +15,9 @@
 <body>
   <div class="app-shell">
     <header class="topbar">
-      <a class="brand" href="/" aria-label="MaFl Status Startseite">
+      <a class="brand" href="/" aria-label="Serverstatus Startseite">
         <span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></span>
-        <span>MaFl<span class="brand-light">/status</span></span>
+        <span>Server<span class="brand-light">status</span></span>
       </a>
       <nav class="top-navigation" aria-label="Bereiche">
         <button id="show-dashboard" class="nav-button active" type="button" aria-current="page">Status</button>
@@ -80,20 +80,15 @@
       </section>
     </main>
 
-    <main id="settings-view" class="settings-view" aria-labelledby="settings-heading" hidden>
-      <section class="settings-intro">
-        <p class="settings-kicker">MaFl Status konfigurieren</p>
-        <h1 id="settings-heading">Verbindungspunkte</h1>
-        <p>Nur diese Anwendung wird konfiguriert. Crafty, Playit und Umbrel bleiben unverändert.</p>
-      </section>
+    <main id="settings-view" class="settings-view" aria-label="Einstellungen" hidden>
 
       <section class="settings-unlock" aria-labelledby="unlock-heading">
         <div>
           <h2 id="unlock-heading">Einstellungen entsperren</h2>
-          <p>Der MaFl-Einstellungsschlüssel wird nicht im Browser gespeichert und nach dem Speichern entfernt.</p>
+          <p>Unter Umbrel ist das das individuelle App-Passwort aus dem Zugangsdaten-Dialog. Bei Eigenhosting entspricht er <code>MAFL_SETTINGS_KEY</code> – nicht deinem Umbrel-Login oder Crafty-Token. Nach dem Speichern wird er aus dem Formular entfernt.</p>
         </div>
         <form id="settings-unlock-form" class="unlock-form">
-          <label for="settings-key">MaFl-Einstellungsschlüssel</label>
+          <label for="settings-key">Einstellungsschlüssel</label>
           <div class="unlock-controls">
             <input id="settings-key" name="settings-key" type="password" autocomplete="off" data-lpignore="true" data-1p-ignore required spellcheck="false">
             <button id="settings-unlock" class="primary-button" type="submit">Verbindungen laden</button>

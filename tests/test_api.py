@@ -77,7 +77,7 @@ async def test_health_and_static_dashboard(client: httpx.AsyncClient) -> None:
     assert health.headers["x-content-type-options"] == "nosniff"
     dashboard = await client.get("/")
     assert dashboard.status_code == 200
-    assert "MaFl Status" in dashboard.text
+    assert "Serverstatus" in dashboard.text
     assert "default-src 'self'" in dashboard.headers["content-security-policy"]
 
 
