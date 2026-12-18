@@ -20,12 +20,21 @@ const ERROR_LABELS = {
   "invalid server response": "Ungültige Minecraft-Antwort",
   "not configured": "Öffentliche Tunneladresse nicht konfiguriert",
 };
+const SERVICE_ICONS = {
+  crafty: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/>',
+  playit: '<path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5M16.2 7.8c2.3 2.3 2.3 6.2 0 8.5M19.1 4.9C23 8.8 23 15.2 19.1 19.1M12 12h.01"/>',
+  minecraft: '<path d="m21 8-9-5-9 5 9 5 9-5Z"/><path d="m3 8 9 5 9-5M3 8v8l9 5 9-5V8M12 13v8"/>',
+  tunnel: '<circle cx="6" cy="19" r="3"/><circle cx="18" cy="5" r="3"/><path d="M9 19h5.5a3.5 3.5 0 0 0 0-7h-5a3.5 3.5 0 0 1 0-7H15"/>',
+  default: '<circle cx="12" cy="12" r="9"/><path d="M12 8v4l2 2"/>',
+};
 
 const elements = {
   overall: document.querySelector("#overall"),
   overallText: document.querySelector("#overall-text"),
+  overallDetail: document.querySelector("#overall-detail"),
   updated: document.querySelector("#updated"),
   refresh: document.querySelector("#refresh"),
+  coreCount: document.querySelector("#core-count"),
   services: document.querySelector("#services"),
   extras: document.querySelector("#extras"),
   extrasSection: document.querySelector("#extras-section"),
@@ -42,62 +51,99 @@ function element(tag, className, text) {
   return node;
 }
 
+function serviceIcon(id) {
+  const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  icon.setAttribute("class", "service-icon");
+  icon.setAttribute("viewBox", "0 0 24 24");
+  icon.setAttribute("aria-hidden", "true");
+  icon.innerHTML = SERVICE_ICONS[id] || SERVICE_ICONS.default;
+  return icon;
+}
+
 function serviceMetric(service) {
   const minecraft = service.minecraft;
   if (service.status === "online" && minecraft?.players_online !== null && minecraft?.players_online !== undefined) {
     return {
       value: `${minecraft.players_online} / ${minecraft.players_max}`,
       label: "Spieler online",
-      detail: minecraft.version || "Minecraft Java",
+      detail: `Server List Ping · ${minecraft.version || "Minecraft Java"}`,
     };
   }
   if (service.status === "online") {
     return {
-      value: service.latency_ms === null ? "Erreichbar" : `${service.latency_ms} ms`,
-      label: service.latency_ms === null ? "" : "Antwortzeit",
-      detail: service.id === "tunnel" ? "Öffentlicher End-to-End-Check" : "HTTP-Erreichbarkeit",
+      value: service.latency_ms === null ? "Erreichbar" : `${service.latency_ms}`,
+      unit: service.latency_ms === null ? "" : "ms",
+      label: service.latency_ms === null ? "Direkter Check" : "Antwortzeit",
+      detail: service.id === "tunnel" ? "End-to-End über Playit" : "HTTP-Erreichbarkeit",
+      textual: service.latency_ms === null,
     };
   }
+
+  const detail = service.id === "tunnel"
+    ? "End-to-End über Playit"
+    : service.id === "minecraft"
+      ? "Minecraft Server List Ping"
+      : "HTTP-Erreichbarkeit";
   if (service.status === "unknown") {
-    return { value: "Nicht konfiguriert", label: "", detail: "Kein Check ausgeführt" };
+    return { value: "—", label: "Nicht konfiguriert", detail: "Kein Check ausgeführt" };
   }
-  return { value: "Nicht erreichbar", label: "", detail: "Der letzte Check war nicht erfolgreich" };
+  return {
+    value: "Nicht erreichbar",
+    label: "Letzter Check fehlgeschlagen",
+    detail,
+    textual: true,
+  };
 }
 
 function createServiceCard(service) {
   const card = element("article", `service-card ${service.status}`);
   card.setAttribute("aria-label", `${service.name}: ${STATUS_LABELS[service.status] || service.status}`);
-  const top = element("div", "card-top");
+
   const nameGroup = element("div", "service-name");
-  const iconText = { crafty: "C", playit: "P", minecraft: "M", tunnel: "↗" }[service.id] || "·";
-  nameGroup.append(element("span", "service-icon", iconText));
+  nameGroup.append(serviceIcon(service.id));
   const heading = element("h3", undefined, service.name);
   heading.title = service.name;
   nameGroup.append(heading);
-  const state = element("div", "service-state");
-  state.append(element("span", "status-dot"));
-  state.append(document.createTextNode(STATUS_LABELS[service.status] || "Unbekannt"));
-  top.append(nameGroup, state);
-  card.append(top);
 
   const metric = serviceMetric(service);
-  const value = element("div", "metric", metric.value);
-  if (metric.label) value.append(document.createTextNode(" "), element("small", undefined, metric.label));
-  card.append(value, element("p", "card-detail", metric.detail));
+  const reading = element("div", "service-reading");
+  const value = element("div", `metric${metric.textual ? " textual" : ""}`, metric.value);
+  if (metric.unit) value.append(element("small", undefined, metric.unit));
+  reading.append(value, element("p", "metric-label", metric.label));
+
+  const evidence = element("div", "service-evidence");
+  evidence.append(element("p", "card-detail", metric.detail));
   if (service.error) {
     const errorText = ERROR_LABELS[service.error] || service.error;
-    card.append(element("p", "card-error", errorText));
+    evidence.append(element("p", "card-error", errorText));
   }
+
+  const state = element("div", "service-state");
+  const dot = element("span", "status-dot");
+  dot.setAttribute("aria-hidden", "true");
+  state.append(dot, document.createTextNode(STATUS_LABELS[service.status] || "Unbekannt"));
+
+  card.append(nameGroup, reading, evidence, state);
   return card;
 }
 
-function render(snapshot) {
+function renderOverall(snapshot) {
   elements.overall.className = `overall ${snapshot.status}`;
   elements.overallText.textContent = OVERALL_LABELS[snapshot.status] || "Status unbekannt";
+  const total = snapshot.services.length;
+  const online = snapshot.services.filter((service) => service.status === "online").length;
+  elements.overallDetail.textContent = total === 0
+    ? "Keine Checks konfiguriert"
+    : `${online} / ${total} online`;
+}
+
+function render(snapshot) {
+  renderOverall(snapshot);
   const services = snapshot.services.filter((service) => CORE_IDS.has(service.id));
   const extras = snapshot.services.filter((service) => !CORE_IDS.has(service.id));
   elements.services.replaceChildren(...services.map(createServiceCard));
   elements.services.setAttribute("aria-busy", "false");
+  elements.coreCount.textContent = `${services.length} Systeme`;
   elements.extras.replaceChildren(...extras.map(createServiceCard));
   elements.extrasSection.hidden = extras.length === 0;
   const checkedAt = new Date(snapshot.checked_at);

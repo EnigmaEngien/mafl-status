@@ -124,6 +124,7 @@ class Settings(BaseModel):
     cache_seconds: float = Field(ge=0, le=300)
     widget_refresh_seconds: int = Field(default=30, ge=5, le=3600)
     verify_tls: bool = False
+    crafty_api_token: str | None = Field(default=None, exclude=True, repr=False)
     http_max_bytes: int = Field(default=65_536, ge=1024, le=1_048_576)
     protocol_max_bytes: int = Field(default=1_048_576, ge=1024, le=2_097_152)
 
@@ -151,7 +152,12 @@ def _extra_targets(env: Mapping[str, str]) -> tuple[ExtraTarget, ...]:
             raise ConfigError("An extra target has an invalid id")
         if target_id in seen:
             raise ConfigError("Extra target ids must be unique and not replace core checks")
-        if not name or len(name) > 64 or not name.isprintable():
+        if (
+            not name
+            or len(name) > 64
+            or not name.isprintable()
+            or any(character in name for character in ",|")
+        ):
             raise ConfigError(f"Extra target {target_id} has an invalid display name")
         seen.add(target_id)
         targets.append(
@@ -166,6 +172,9 @@ def _extra_targets(env: Mapping[str, str]) -> tuple[ExtraTarget, ...]:
 
 def load_settings(env: Mapping[str, str] | None = None) -> Settings:
     env = os.environ if env is None else env
+    api_token = env.get("CRAFTY_API_TOKEN", "").strip()
+    if len(api_token) > 4096 or not api_token.isprintable():
+        raise ConfigError("CRAFTY_API_TOKEN is too long or contains invalid characters")
     tunnel_host = env.get("PLAYIT_TUNNEL_HOST", "").strip()
     tunnel = None
     if tunnel_host:
@@ -197,6 +206,7 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
             env.get("WIDGET_REFRESH_SECONDS", "30"), "WIDGET_REFRESH_SECONDS", 5, 3600
         ),
         verify_tls=_boolean(env.get("VERIFY_TLS", "false"), "VERIFY_TLS"),
+        crafty_api_token=env.get("CRAFTY_API_TOKEN", "").strip() or None,
         http_max_bytes=_integer(
             env.get("HTTP_MAX_BYTES", "65536"), "HTTP_MAX_BYTES", 1024, 1_048_576
         ),

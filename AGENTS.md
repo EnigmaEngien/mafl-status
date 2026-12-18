@@ -7,8 +7,9 @@ MaFl Status is a read-only FastAPI status dashboard and umbrelOS widget provider
 ## Ownership
 
 - `app/config.py` parses and validates environment configuration.
+- `app/settings_store.py` owns authenticated MaFl-only settings persistence and secret redaction.
 - `app/models.py` defines public status models and shared status values.
-- `app/checks/` contains bounded HTTP and Minecraft Java protocol checks.
+- `app/checks/` contains bounded HTTP, Crafty API and Minecraft Java protocol checks.
 - `app/monitor.py` owns concurrent checks, caching and status aggregation.
 - `app/widgets.py` owns the versioned Umbrel widget serialization contract.
 - `app/main.py` wires read-only HTTP routes and static files.
@@ -21,8 +22,9 @@ MaFl Status is a read-only FastAPI status dashboard and umbrelOS widget provider
 
 ## Local Contracts
 
-- All application behavior is read-only. Never add lifecycle, Docker, Arcane or Umbrel mutation calls.
-- Runtime targets come only from validated environment configuration; request parameters never select check targets.
+- All external service behavior is read-only. Never add lifecycle, Docker, Arcane or Umbrel mutation calls.
+- Only MaFl Status's own protected settings file may be changed, through the authenticated settings endpoint. Runtime targets otherwise come from validated environment configuration; status and widget request parameters never select check targets.
+- Settings writes require the dedicated `MAFL_SETTINGS_KEY` credential. Secret inputs are write-only and must never appear in responses, browser storage, logs or tests using real credentials.
 - HTTP redirects are not followed. Network operations have short timeouts and bounded response/packet sizes.
 - Public responses contain no credentials, secrets, cookies, private configuration or arbitrary target URLs.
 - Keep Umbrel dashboard authentication enabled at the Umbrel proxy. Do not expose the application port publicly as a replacement for that authentication.
@@ -41,7 +43,8 @@ MaFl Status is a read-only FastAPI status dashboard and umbrelOS widget provider
 
 - Run `python -m compileall -q app tests` after Python changes.
 - With development dependencies installed, run `python -m pytest`.
-- Run focused tests for changed protocol, timeout, aggregation or widget behavior.
+- Run focused tests for changed protocol, timeout, aggregation, settings or widget behavior.
+- Run `node --check static/app.js` and `node --check static/settings.js` after frontend changes.
 - Inspect `git status --short` and the diff before any requested commit. Commits and pushes require explicit user requests.
 
 ## Child DOX Index

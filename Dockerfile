@@ -23,7 +23,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
     PIP_NO_CACHE_DIR=1
 WORKDIR /opt/mafl-status
-RUN groupadd --gid 10001 mafl && useradd --uid 10001 --gid mafl --no-create-home mafl
+RUN groupadd --gid 10001 mafl && useradd --uid 10001 --gid mafl --no-create-home mafl \
+    && mkdir -p /data && chown mafl:mafl /data && chmod 700 /data
 COPY requirements.txt ./
 RUN python -m pip install --require-hashes --no-deps -r requirements.txt
 COPY --chown=mafl:mafl app ./app

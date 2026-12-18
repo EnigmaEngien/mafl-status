@@ -1,6 +1,6 @@
 # MaFl Status
 
-Ein schlankes, ausschließlich lesendes Status-Dashboard und ein echtes umbrelOS-Homescreen-Widget für Crafty, Minecraft und Playit. Die Anwendung verwendet FastAPI sowie statisches HTML, CSS und JavaScript – ohne Frontend-Framework, CDN, Docker-Socket oder Arcane-Abhängigkeit zur Laufzeit.
+Ein schlankes Status-Dashboard und echte umbrelOS-Homescreen-Widgets für Crafty, Minecraft und Playit. Die Anwendung verwendet FastAPI sowie statisches HTML, CSS und JavaScript – ohne Frontend-Framework, CDN, Docker-Socket oder Arcane-Abhängigkeit zur Laufzeit. Externe Dienste werden ausschließlich gelesen; nur MaFl Status' eigene Verbindungseinstellungen können über einen geschützten Bereich gespeichert werden.
 
 ## Funktionen
 
@@ -9,7 +9,10 @@ Ein schlankes, ausschließlich lesendes Status-Dashboard und ein echtes umbrelOS
 - **Minecraft LAN:** echter Java-Edition-Server-List-Ping mit Spielerzahl, Maximalzahl, Version und Latenz.
 - **Playit-Tunnel:** separater Server-List-Ping auf die ausdrücklich konfigurierte öffentliche Tunneladresse. Ein erfolgreicher LAN-Ping wird niemals als Tunnelnachweis verwendet.
 - **Weitere Ziele:** bis zu acht zusätzliche, fest konfigurierte HTTP-Endpunkte im Dashboard.
-- **umbrelOS-Widget:** offizieller `four-stats`-Typ mit genau vier Anzeigewerten.
+- **umbrelOS-Widgets:** kombiniertes `four-stats`-Widget, Crafty-Metriken als `four-stats` und Playit-Status als `three-stats`.
+- **Crafty-Metriken:** laufende und insgesamt zugängliche Server, Spielerzahl sowie CPU- und RAM-Nutzung des Crafty-Hosts über die offizielle Read-only-API.
+- **Playit-Status:** getrennte Anzeige für Crafty, Agent-Verbindung und öffentlichen Tunnel. Ohne sicheren Agent-Status bleibt die Agent-Verbindung ausdrücklich `Unbekannt`.
+- **Einstellungen:** geschützter Bereich für alle Verbindungspunkte, zusätzliche Ziele, Timeouts und Abrufintervalle.
 - **Mobile Oberfläche:** responsive Karten, Gesamtstatus, manuelle Aktualisierung und konfigurierbares Polling.
 
 Alle Netzwerkprüfungen haben kurze Gesamt-Timeouts und Größenlimits. Öffentliche Antworten enthalten keine Ziel-URLs, Zugangsdaten, Cookies, Spielernamen, MOTDs oder Favicons.
@@ -19,8 +22,9 @@ Alle Netzwerkprüfungen haben kurze Gesamt-Timeouts und Größenlimits. Öffentl
 | Pfad | Aufgabe |
 | --- | --- |
 | `app/config.py` | Strikte Umgebungskonfiguration und feste Ziele |
+| `app/settings_store.py` | Authentifizierte MaFl-only-Persistenz und Secret-Redaction |
 | `app/models.py` | Öffentliche Statusmodelle |
-| `app/checks/` | Begrenzte HTTP- und Minecraft-Protokollprüfungen |
+| `app/checks/` | Begrenzte HTTP-, Crafty-API- und Minecraft-Protokollprüfungen |
 | `app/monitor.py` | Parallele Checks, Cache und Statusaggregation |
 | `app/widgets.py` | Exakte Umbrel-Widget-Serialisierung |
 | `app/main.py` | Read-only-FastAPI-Routen und statische Dateien |
@@ -42,11 +46,16 @@ HTTP `2xx`, `3xx`, `401` und `403` belegen die Erreichbarkeit des HTTP-Dienstes.
 
 ## Konfiguration
 
-Die Ziele stammen ausschließlich aus der Umgebung beim Anwendungsstart. API- und Widget-Requests können keine Ziele auswählen oder verändern. `.env.example` enthält nur nicht-sensitive Beispielwerte; reale Tunneladressen und lokale Einstellungen gehören in `.env` oder die späteren Umbrel-App-Einstellungen und niemals in Git.
+Standardziele stammen aus der Umgebung beim Anwendungsstart. Der geschützte Bereich **Einstellungen** erlaubt zusätzlich, MaFl Status' eigene Verbindungen in `/data/settings.json` zu speichern. Diese gespeicherten Werte haben Vorrang vor den Umgebungsdefaults und werden beim Speichern sofort aktiv. Status- und Widget-Requests können keine Ziele auswählen oder verändern.
+
+Für `GET` und `POST /api/settings` ist der Header `X-MaFl-Settings-Key` mit einem einzigartigen `MAFL_SETTINGS_KEY` von mindestens 32 Zeichen erforderlich. Ohne sicheren Schlüssel bleibt die Einstellungs-API deaktiviert. Der Schlüssel wird nicht im Browser gespeichert und nach dem Speichern aus dem Formular entfernt. Die Einstellungen können nur MaFl Status' eigene Datei verändern, niemals Crafty-, Playit-, Umbrel- oder Docker-Ressourcen.
+
+`.env.example` enthält nur nicht-sensitive Beispielwerte; reale Tunneladressen, Tokens und Schlüssel gehören in `.env`, die geschützte Einstellungsseite oder die späteren Umbrel-App-Einstellungen und niemals in Git.
 
 | Variable | Standard | Regeln / Bedeutung |
 | --- | --- | --- |
 | `CRAFTY_URL` | `https://crafty_server_1:8443` | HTTP(S), Host/Port, kein Pfad oder Credentials |
+| `CRAFTY_API_TOKEN` | leer | Optionales Crafty-User-API-Token für Metriken; wird nie zurückgegeben |
 | `PLAYIT_URL` | `http://host.docker.internal:18888` | Gateway-Route der Playit-WebUI |
 | `MINECRAFT_HOST` | `crafty_server_1` | Minecraft-Java-Host im gemeinsamen Umbrel-Netz |
 | `MINECRAFT_PORT` | `25565` | TCP-Port `1–65535` |
@@ -60,6 +69,8 @@ Die Ziele stammen ausschließlich aus der Umgebung beim Anwendungsstart. API- un
 | `VERIFY_TLS` | `false` | Strikte Boolean-Werte; `true` für vertrauenswürdige Zertifikate |
 | `HTTP_MAX_BYTES` | `65536` | Rohdatenlimit `1024–1048576` Bytes |
 | `PROTOCOL_MAX_BYTES` | `1048576` | Paketlimit `1024–2097152` Bytes |
+| `MAFL_SETTINGS_KEY` | leer | Pflicht für Einstellungs-API; einzigartig, mindestens 32 Zeichen |
+| `MAFL_SETTINGS_FILE` | `/data/settings.json` | Eigene, atomar geschriebene Konfigurationsdatei mit Modus `0600` |
 
 `VERIFY_TLS=false` ist für Craftys übliches selbstsigniertes internes Zertifikat vorgesehen. Für andere HTTPS-Ziele sollte ein vertrauenswürdiges Zertifikat verwendet und die Prüfung aktiviert werden.
 
@@ -84,7 +95,7 @@ extra_hosts:
   - "host.docker.internal:host-gateway"
 ```
 
-`compose.dev.yml` enthält diese Zuordnung bereits. Die spätere Store-Compose muss sie ebenfalls enthalten. Host-Netzwerk, Docker-Socket-Mounts und produktive Daten-Mounts sind nicht erforderlich.
+`compose.dev.yml` enthält diese Zuordnung bereits. Die spätere Store-Compose muss sie ebenfalls enthalten. Host-Netzwerk, Docker-Socket-Mounts und fremde produktive Daten-Mounts sind nicht erforderlich. Für die Einstellungen wird ausschließlich ein eigenes beschreibbares MaFl-Datenvolume auf `/data` benötigt; das restliche Root-Dateisystem bleibt schreibgeschützt.
 
 ## Lokale Entwicklung und Tests
 
@@ -97,6 +108,7 @@ python -m pip install --require-hashes -r requirements-dev.txt
 python -m compileall -q app tests
 python -m pytest
 node --check static/app.js
+node --check static/settings.js
 ```
 
 Der Docker-Test-Stage führt die Python-Tests isoliert aus, ohne Pakete in die Host-Laufzeit zu installieren:
@@ -133,10 +145,14 @@ python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 | --- | --- |
 | `GET /api/health` | Kleiner Prozess-Healthcheck; löst keine Ziel-Checks aus. |
 | `GET /api/status` | Vollständiger Status-Snapshot für das Dashboard. |
-| `GET /widgets/status` | Eng begrenztes `four-stats`-JSON für `umbreld`. |
+| `GET /widgets/status` | Kombiniertes `four-stats`-JSON für `umbreld`. |
+| `GET /widgets/crafty` | Crafty-Metriken als `four-stats`. |
+| `GET /widgets/playit` | Playit-Status als `three-stats`. |
+| `GET /api/settings` | Verbindungspunkte nur mit `X-MaFl-Settings-Key`; Tokens werden nie zurückgegeben. |
+| `POST /api/settings` | Speichert ausschließlich MaFl Status' eigene Einstellungen mit demselben Schlüssel. |
 | `GET /` | Statisches Dashboard. |
 
-Nur `GET` und `HEAD` sind erlaubt. Query-Parameter auf JSON-Endpunkten werden abgelehnt. OpenAPI-/Docs-Oberflächen sind deaktiviert. Die Anwendung besitzt keine Steuerungs-, Upload- oder Mutation-Endpunkte.
+Status und Widgets erlauben nur `GET` und `HEAD`. Ausschließlich `/api/settings` akzeptiert zusätzlich einen authentifizierten `POST` mit JSON. Query-Parameter auf JSON-Endpunkten werden abgelehnt. OpenAPI-/Docs-Oberflächen sind deaktiviert. Die Anwendung besitzt keine Steuerungs-, Upload- oder externen Mutation-Endpunkte.
 
 ## Umbrel-Homescreen-Widget
 
@@ -164,6 +180,44 @@ Quellen:
 - [umbreld `getWidgetData()`](https://github.com/getumbrel/umbrel/blob/4ce7ac3076ef35852a868f8c2cf065e6ddcebff8/packages/umbreld/source/modules/apps/app.ts#L2808-L2843)
 - [Offizielle Widget-Typdefinitionen](https://github.com/getumbrel/umbrel/blob/4ce7ac3076ef35852a868f8c2cf065e6ddcebff8/packages/ui/src/modules/widgets/shared/constants.ts#L5-L152)
 - [Offizielles Mempool-Manifest](https://github.com/getumbrel/umbrel-apps/blob/master/mempool/umbrel-app.yml)
+
+### Crafty-Metriken und Playit-Status
+
+Das Crafty-Widget unter `/widgets/crafty` verwendet `GET /api/v2/servers`, `GET /api/v2/servers/{id}/stats` und `GET /api/v2/crafty/stats`. Ein spezielles Crafty-Benutzerkonto mit Zugriff nur auf die gewünschten Server genügt; ein Admin-Token ist nicht erforderlich. Server- und Spielerwerte beziehen sich ausschließlich auf die für dieses Konto sichtbaren Server. CPU und RAM sind als Werte des **Crafty-Hosts** gekennzeichnet, nicht als Summe der Minecraft-Prozesse. Spielerlisten, Servernamen, interne Pfade und Konfigurationen werden nicht übernommen. Ohne Token oder bei unvollständigen Werten zeigt das Widget `—` beziehungsweise `Unbekannt`.
+
+Das Playit-Widget unter `/widgets/playit` zeigt drei getrennte Werte: `Crafty`, `Tunnel verbunden` und `Online`. Die installierte Playit-WebUI stellt keinen sicheren Agent-Verbindungsstatus bereit; ihr `/config`-Endpunkt wird wegen des enthaltenen Agent-Secrets grundsätzlich nicht abgefragt. Deshalb bleibt `Tunnel verbunden` ehrlich `Unbekannt`. `Online` ist ausschließlich der unabhängige Minecraft-Protocol-Check über die konfigurierte öffentliche Tunneladresse.
+
+Für die spätere Store-Integration werden zusätzlich diese Widgets deklariert:
+
+```yaml
+  - id: crafty
+    type: four-stats
+    refresh: '30s'
+    endpoint: 'server:8000/widgets/crafty'
+    link: ''
+    example:
+      type: four-stats
+      link: ''
+      items:
+        - {title: 'Server', text: '2/3', subtext: 'läuft'}
+        - {title: 'Spieler', text: '5', subtext: 'online'}
+        - {title: 'CPU', text: '12.3 %', subtext: 'Host (Crafty)'}
+        - {title: 'RAM', text: '56.0 %', subtext: '2.2 GB / 4.0 GB'}
+  - id: playit
+    type: three-stats
+    refresh: '30s'
+    endpoint: 'server:8000/widgets/playit'
+    link: ''
+    example:
+      type: three-stats
+      link: ''
+      items:
+        - {icon: 'server', text: 'Online', subtext: 'Crafty'}
+        - {icon: 'link', text: 'Unbekannt', subtext: 'Tunnel verbunden'}
+        - {icon: 'globe', text: 'Online', subtext: 'Online'}
+```
+
+Alle drei Widgets können bei Bedarf gleichzeitig angeboten werden; umbrelOS erlaubt pro Konto bis zu drei aktivierte Widgets.
 
 ## CI und GHCR-Veröffentlichung
 
@@ -211,7 +265,8 @@ Vor der Store-Integration müssen das GHCR-Multi-Arch-Image, die Host-Gateway-Ko
 ## Sicherheitsgrenzen
 
 - Keine Start-, Stopp-, Restart-, Update-, Lösch- oder Schreiboperationen gegen Crafty, Playit, Umbrel, Arcane oder Docker durch MaFl Status.
-- Keine Admin-Passwörter, Playit-Agent-Secrets, Tokens oder Session-Cookies in Konfiguration, Logs, Tests oder Antworten.
+- Nur MaFl Status' eigene Verbindungseinstellungen können nach Authentifizierung in das eigene Datenvolume geschrieben werden.
+- Keine Admin-Passwörter, Playit-Agent-Secrets, Tokens oder Session-Cookies in Quellcode, Beispielen, Logs, Tests oder Antworten. Reale Tokens werden ausschließlich serverseitig in der eigenen geschützten Konfiguration verarbeitet.
 - Keine Request-gesteuerten Ziele und keine Redirect-Verfolgung.
 - Der Widget-Endpunkt ist bewusst klein und nicht sensitiv; das gemeinsame Docker-Netz gilt nicht als Vertrauensgrenze.
 - Die Umbrel-Anmeldung für das Dashboard bleibt aktiviert. Der App-Port ersetzt keine Authentifizierung und soll nicht öffentlich freigegeben werden.

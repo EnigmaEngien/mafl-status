@@ -26,4 +26,6 @@ jobs:
       - name: Run isolated tests
         run: python -m pytest
       - name: Check browser JavaScript syntax
-        run: node --check static/app.js
+        run: |
+          node --check static/app.js
+          node --check static/settings.js

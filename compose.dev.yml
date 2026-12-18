@@ -17,6 +17,11 @@ services:
       PLAYIT_TUNNEL_HOST: ${PLAYIT_TUNNEL_HOST:-}
       PLAYIT_TUNNEL_PORT: ${PLAYIT_TUNNEL_PORT:-25565}
       EXTRA_HTTP_TARGETS: ${EXTRA_HTTP_TARGETS:-}
+      CRAFTY_API_TOKEN: ${CRAFTY_API_TOKEN:-}
+      MAFL_SETTINGS_KEY: ${MAFL_SETTINGS_KEY:-}
+      MAFL_SETTINGS_FILE: /data/settings.json
+    volumes:
+      - mafl-settings:/data
     extra_hosts:
       # Linux only; the future Umbrel package needs the equivalent bridge.
       - "host.docker.internal:host-gateway"
@@ -25,3 +30,6 @@ services:
       - /tmp:size=16m,noexec,nosuid
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
+
+volumes:
+  mafl-settings:

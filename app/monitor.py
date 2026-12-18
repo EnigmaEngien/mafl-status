@@ -6,14 +6,14 @@ import asyncio
 import time
 from datetime import datetime, timezone
 
+from app.checks.crafty import CraftyApiCheck
 from app.checks.http import HttpCheck
 from app.checks.minecraft import check_minecraft
 from app.config import Settings
-from app.models import ServiceStatus, Status, StatusSnapshot
+from app.models import PlayitAgentStatus, ServiceStatus, Status, StatusSnapshot
 
 
 def aggregate_status(services: list[ServiceStatus]) -> Status:
-    """Summarize configured services without hiding partial failure."""
     configured = [service for service in services if service.status != Status.UNKNOWN]
     if not configured:
         return Status.UNKNOWN
@@ -27,17 +27,29 @@ def aggregate_status(services: list[ServiceStatus]) -> Status:
 class StatusMonitor:
     def __init__(self, settings: Settings) -> None:
         self._settings = settings
-        self._http = HttpCheck(
-            timeout=settings.http_timeout,
-            max_bytes=settings.http_max_bytes,
-            verify_tls=settings.verify_tls,
-        )
+        self._http = self._new_http(settings)
+        self._crafty = CraftyApiCheck(settings)
         self._lock = asyncio.Lock()
         self._snapshot: StatusSnapshot | None = None
         self._expires_at = 0.0
 
+    @staticmethod
+    def _new_http(settings: Settings) -> HttpCheck:
+        return HttpCheck(
+            timeout=settings.http_timeout,
+            max_bytes=settings.http_max_bytes,
+            verify_tls=settings.verify_tls,
+        )
+
+    async def update_settings(self, settings: Settings) -> None:
+        async with self._lock:
+            self._settings = settings
+            self._http = self._new_http(settings)
+            self._crafty = CraftyApiCheck(settings)
+            self._snapshot = None
+            self._expires_at = 0.0
+
     async def get_status(self) -> StatusSnapshot:
-        """Return a cached snapshot; concurrent misses share one collection."""
         now = time.monotonic()
         if self._snapshot is not None and now < self._expires_at:
             return self._snapshot.model_copy(deep=True)
@@ -64,13 +76,14 @@ class StatusMonitor:
                 timeout=self._settings.protocol_timeout,
                 max_response_bytes=self._settings.protocol_max_bytes,
             ),
+            self._crafty.check(),
         ]
         checks.extend(
             self._http.check(target.id, target.name, target.url)
             for target in self._settings.extra_http_targets
         )
         results = await asyncio.gather(*checks)
-        crafty, playit, minecraft, tunnel = results[:4]
+        crafty, playit, minecraft, tunnel, crafty_metrics = results[:5]
         minecraft_service = ServiceStatus(
             id="minecraft",
             name="Minecraft (LAN)",
@@ -89,10 +102,12 @@ class StatusMonitor:
             error=tunnel.error,
             minecraft=tunnel,
         )
-        services = [crafty, playit, minecraft_service, tunnel_service, *results[4:]]
+        services = [crafty, playit, minecraft_service, tunnel_service, *results[5:]]
         return StatusSnapshot(
             status=aggregate_status(services),
             checked_at=checked_at,
             refresh_after_seconds=self._settings.widget_refresh_seconds,
             services=services,
+            crafty_metrics=crafty_metrics,
+            playit_agent=PlayitAgentStatus(checked_at=checked_at),
         )

@@ -100,6 +100,28 @@ async def test_widget_endpoint_matches_exact_contract(client: httpx.AsyncClient)
 
 
 @pytest.mark.asyncio
+async def test_feature_widget_endpoints(client: httpx.AsyncClient) -> None:
+    crafty = await client.get("/widgets/crafty")
+    assert crafty.status_code == 200
+    assert crafty.json()["type"] == "four-stats"
+    assert len(crafty.json()["items"]) == 4
+    assert all(item["text"] == "—" for item in crafty.json()["items"])
+
+    playit = await client.get("/widgets/playit")
+    assert playit.status_code == 200
+    assert playit.json() == {
+        "type": "three-stats",
+        "refresh": "30s",
+        "link": "",
+        "items": [
+            {"icon": "server", "text": "Online", "subtext": "Crafty"},
+            {"icon": "link", "text": "Unbekannt", "subtext": "Tunnel verbunden"},
+            {"icon": "globe", "text": "Nicht konfiguriert", "subtext": "Online"},
+        ],
+    }
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("method", ["post", "put", "patch", "delete"])
 async def test_routes_are_read_only(client: httpx.AsyncClient, method: str) -> None:
     response = await client.request(method, "/api/status", json={"url": "http://other"})
@@ -116,7 +138,13 @@ async def test_query_parameters_cannot_select_targets(client: httpx.AsyncClient,
 
 @pytest.mark.asyncio
 async def test_public_responses_do_not_leak_targets(client: httpx.AsyncClient) -> None:
-    for path in ("/api/status", "/widgets/status", "/api/health"):
+    for path in (
+        "/api/status",
+        "/widgets/status",
+        "/widgets/crafty",
+        "/widgets/playit",
+        "/api/health",
+    ):
         response = await client.get(path)
         assert "sensitive-internal-name" not in response.text
         assert "another-sensitive-name" not in response.text
