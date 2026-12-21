@@ -56,44 +56,40 @@ def _status_text(service: ServiceStatus) -> str:
     return _status_value_text(service.status)
 
 
-def _minecraft_item(service: ServiceStatus) -> FourStatsItem:
-    minecraft = service.minecraft
-    if (
-        service.status == Status.ONLINE
-        and minecraft is not None
-        and minecraft.players_online is not None
-        and minecraft.players_max is not None
-    ):
-        return FourStatsItem(
-            title="Minecraft",
-            text=f"{minecraft.players_online}/{minecraft.players_max}",
-            subtext="Spieler online",
-        )
-    return FourStatsItem(title="Minecraft", text=_status_text(service), subtext="LAN")
+def _binary_text(status: Status) -> str:
+    """Widgets report reachability only; degraded and unknown read as Offline."""
+    return "Online" if status == Status.ONLINE else "Offline"
 
 
 def build_widget_response(
     snapshot: StatusSnapshot, *, refresh_seconds: int = 30
 ) -> UmbrelWidgetResponse:
     services = {service.id: service for service in snapshot.services}
-    tunnel = services["tunnel"]
-    tunnel_text = (
-        "Nicht konfiguriert" if tunnel.status == Status.UNKNOWN else _status_text(tunnel)
+    tunnels_online = any(
+        tunnel.status == Status.ONLINE for tunnel in snapshot.tunnels
     )
     return UmbrelWidgetResponse(
         refresh=f"{refresh_seconds}s",
         items=[
             FourStatsItem(
-                title="Crafty", text=_status_text(services["crafty"]), subtext="WebUI"
-            ),
-            _minecraft_item(services["minecraft"]),
-            FourStatsItem(
-                title="Playit", text=_status_text(services["playit"]), subtext="WebUI"
+                title="Crafty",
+                text=_binary_text(services["crafty"].status),
+                subtext="WebUI",
             ),
             FourStatsItem(
-                title="Tunnel",
-                text=tunnel_text,
-                subtext="End-to-End" if tunnel.status != Status.UNKNOWN else "Playit",
+                title="Minecraft",
+                text=_binary_text(services["minecraft"].status),
+                subtext="LAN",
+            ),
+            FourStatsItem(
+                title="Playit",
+                text=_binary_text(services["playit"].status),
+                subtext="WebUI",
+            ),
+            FourStatsItem(
+                title="Tunnels",
+                text="Online" if tunnels_online else "Offline",
+                subtext="End-to-End",
             ),
         ],
     )
@@ -152,19 +148,23 @@ def build_playit_widget_response(
     snapshot: StatusSnapshot, *, refresh_seconds: int = 30
 ) -> PlayitWidgetResponse:
     services = {service.id: service for service in snapshot.services}
-    tunnel = services["tunnel"]
-    public_text = (
-        "Nicht konfiguriert" if tunnel.status == Status.UNKNOWN else _status_text(tunnel)
+    tunnels = snapshot.tunnels
+    tunnels_online = sum(
+        1 for tunnel in tunnels if tunnel.status == Status.ONLINE
     )
-    agent = snapshot.playit_agent
-    agent_text = _status_value_text(agent.status) if agent else "Unbekannt"
     return PlayitWidgetResponse(
         refresh=f"{refresh_seconds}s",
         items=[
             ThreeStatsItem(
                 icon="server", text=_status_text(services["crafty"]), subtext="Crafty"
             ),
-            ThreeStatsItem(icon="link", text=agent_text, subtext="Tunnel verbunden"),
-            ThreeStatsItem(icon="globe", text=public_text, subtext="Online"),
+            ThreeStatsItem(
+                icon="link", text=f"{tunnels_online}/{len(tunnels)}", subtext="Tunnels"
+            ),
+            ThreeStatsItem(
+                icon="globe",
+                text=_binary_text(services["playit"].status),
+                subtext="Playit",
+            ),
         ],
     )

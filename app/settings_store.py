@@ -11,7 +11,13 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from app.config import ConfigError, Settings, load_settings
+from app.config import (
+    ConfigError,
+    Settings,
+    load_settings,
+    parse_playit_tunnels,
+    tunnels_to_json,
+)
 
 MAX_STORE_BYTES = 131_072
 MAX_TOKEN_LENGTH = 4096
@@ -29,7 +35,8 @@ class ConnectionFields(BaseModel):
     minecraft_host: str
     minecraft_port: int
     playit_tunnel_host: str = ""
-    playit_tunnel_port: int
+    playit_tunnel_port: int = 25565
+    playit_tunnels: list[dict[str, object]] | None = None
     extra_http_targets: str = ""
     http_timeout_seconds: float
     protocol_timeout_seconds: float
@@ -52,6 +59,10 @@ class SettingsUpdate(ConnectionFields):
                 raise ValueError("Crafty API token contains invalid characters")
         if self.clear_crafty_api_token and self.crafty_api_token:
             raise ValueError("Cannot set and clear the Crafty API token together")
+        try:
+            _update_tunnels_json(self)
+        except ConfigError as exc:
+            raise ValueError(str(exc)) from exc
         return self
 
 
@@ -66,8 +77,9 @@ def _settings_to_env(settings: Settings) -> dict[str, str]:
         "PLAYIT_URL": settings.playit_url,
         "MINECRAFT_HOST": settings.minecraft.host,
         "MINECRAFT_PORT": str(settings.minecraft.port),
-        "PLAYIT_TUNNEL_HOST": settings.tunnel.host if settings.tunnel else "",
-        "PLAYIT_TUNNEL_PORT": str(settings.tunnel.port if settings.tunnel else 25565),
+        "PLAYIT_TUNNELS": tunnels_to_json(settings.tunnels),
+        "PLAYIT_TUNNEL_HOST": "",
+        "PLAYIT_TUNNEL_PORT": "25565",
         "EXTRA_HTTP_TARGETS": ",".join(
             f"{target.id}={target.name}|{target.url}"
             for target in settings.extra_http_targets
@@ -82,14 +94,28 @@ def _settings_to_env(settings: Settings) -> dict[str, str]:
     }
 
 
+def _update_tunnels_json(update: SettingsUpdate) -> str:
+    """Resolve the effective tunnels of an update; the array is authoritative."""
+    if update.playit_tunnels is not None:
+        tunnels = parse_playit_tunnels(update.playit_tunnels)
+    elif update.playit_tunnel_host.strip():
+        tunnels = parse_playit_tunnels(
+            [{"host": update.playit_tunnel_host, "port": update.playit_tunnel_port}]
+        )
+    else:
+        tunnels = ()
+    return tunnels_to_json(tunnels)
+
+
 def _update_to_env(update: SettingsUpdate) -> dict[str, str]:
     return {
         "CRAFTY_URL": update.crafty_url,
         "PLAYIT_URL": update.playit_url,
         "MINECRAFT_HOST": update.minecraft_host,
         "MINECRAFT_PORT": str(update.minecraft_port),
-        "PLAYIT_TUNNEL_HOST": update.playit_tunnel_host,
-        "PLAYIT_TUNNEL_PORT": str(update.playit_tunnel_port),
+        "PLAYIT_TUNNELS": _update_tunnels_json(update),
+        "PLAYIT_TUNNEL_HOST": "",
+        "PLAYIT_TUNNEL_PORT": "25565",
         "EXTRA_HTTP_TARGETS": update.extra_http_targets,
         "HTTP_TIMEOUT_SECONDS": str(update.http_timeout_seconds),
         "PROTOCOL_TIMEOUT_SECONDS": str(update.protocol_timeout_seconds),
@@ -126,6 +152,9 @@ class SettingsStore:
                 minecraft_port=settings.minecraft.port,
                 playit_tunnel_host=settings.tunnel.host if settings.tunnel else "",
                 playit_tunnel_port=settings.tunnel.port if settings.tunnel else 25565,
+                playit_tunnels=[
+                    endpoint.model_dump(mode="json") for endpoint in settings.tunnels
+                ],
                 extra_http_targets=",".join(
                     f"{target.id}={target.name}|{target.url}"
                     for target in settings.extra_http_targets
@@ -142,8 +171,9 @@ class SettingsStore:
     def update(self, update: SettingsUpdate) -> Settings:
         """Validate, persist and return settings without returning any secret."""
         with self._lock:
+            connections = _update_to_env(update)
             env = dict(self._base_env)
-            env.update(_update_to_env(update))
+            env.update(connections)
             previous_token = self._record.get("crafty_api_token") if self._record else None
             previous_cleared = (
                 bool(self._record.get("crafty_api_token_cleared", False))
@@ -173,8 +203,8 @@ class SettingsStore:
                 raise ConfigError("The connection settings are invalid") from exc
 
             record: dict[str, object] = {
-                "version": 1,
-                "connections": _update_to_env(update),
+                "version": 2,
+                "connections": connections,
                 "crafty_api_token_cleared": cleared,
             }
             if token is not None:
@@ -190,7 +220,34 @@ class SettingsStore:
         if record is not None:
             connections = record["connections"]
             assert isinstance(connections, dict)
-            env.update(connections)
+            # Stored tunnel values are authoritative for the effective settings.
+            # Normalize them first so a saved single tunnel never appears to
+            # conflict with the canonical JSON derived from the environment.
+            legacy_host = str(connections.get("PLAYIT_TUNNEL_HOST", "")).strip()
+            canonical = str(connections.get("PLAYIT_TUNNELS", "")).strip()
+            if canonical:
+                # The canonical array is authoritative; never combine it with a
+                # stored legacy host so validation cannot see a false conflict.
+                env["PLAYIT_TUNNELS"] = canonical
+                env["PLAYIT_TUNNEL_HOST"] = ""
+                env["PLAYIT_TUNNEL_PORT"] = "25565"
+            elif legacy_host:
+                env["PLAYIT_TUNNEL_HOST"] = str(connections["PLAYIT_TUNNEL_HOST"])
+                env["PLAYIT_TUNNEL_PORT"] = str(
+                    connections.get("PLAYIT_TUNNEL_PORT", "25565")
+                )
+                env["PLAYIT_TUNNELS"] = ""
+            else:
+                env["PLAYIT_TUNNELS"] = "[]"
+                env["PLAYIT_TUNNEL_HOST"] = ""
+                env["PLAYIT_TUNNEL_PORT"] = "25565"
+            env.update(
+                {
+                    key: value
+                    for key, value in connections.items()
+                    if not key.startswith("PLAYIT_TUNNEL")
+                }
+            )
         token = self._base_settings.crafty_api_token
         if token:
             token_source = "environment"
@@ -235,11 +292,13 @@ class SettingsStore:
             "crafty_api_token_cleared",
         }:
             raise SettingsStorageError("The MaFl settings file has an invalid structure")
-        if record.get("version") != 1 or not isinstance(record.get("connections"), dict):
+        version = record.get("version")
+        if version not in (1, 2) or not isinstance(record.get("connections"), dict):
             raise SettingsStorageError("The MaFl settings file has an invalid structure")
         allowed_keys = {
             "CRAFTY_URL", "PLAYIT_URL", "MINECRAFT_HOST", "MINECRAFT_PORT",
-            "PLAYIT_TUNNEL_HOST", "PLAYIT_TUNNEL_PORT", "EXTRA_HTTP_TARGETS",
+            "PLAYIT_TUNNELS", "PLAYIT_TUNNEL_HOST", "PLAYIT_TUNNEL_PORT",
+            "EXTRA_HTTP_TARGETS",
             "HTTP_TIMEOUT_SECONDS", "PROTOCOL_TIMEOUT_SECONDS", "CACHE_SECONDS",
             "WIDGET_REFRESH_SECONDS", "VERIFY_TLS",
         }
@@ -247,6 +306,8 @@ class SettingsStore:
         if set(connections) - allowed_keys or not all(
             isinstance(value, str) for value in connections.values()
         ):
+            raise SettingsStorageError("The MaFl settings file has invalid connections")
+        if version == 2 and "PLAYIT_TUNNELS" not in connections:
             raise SettingsStorageError("The MaFl settings file has invalid connections")
         token = record.get("crafty_api_token")
         if token is not None and (

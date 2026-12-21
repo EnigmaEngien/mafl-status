@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ipaddress
+import json
 import math
 import os
 import re
@@ -17,6 +18,8 @@ DEFAULT_CRAFTY_URL = "https://crafty_server_1:8443"
 DEFAULT_PLAYIT_URL = "http://host.docker.internal:18888"
 DEFAULT_MINECRAFT_HOST = "crafty_server_1"
 MAX_EXTRA_TARGETS = 8
+MAX_PLAYIT_TUNNELS = 16
+MAX_PLAYIT_TUNNELS_BYTES = 16 * 1024
 # Docker Compose DNS names may contain underscores.
 _HOST_LABEL = re.compile(r"[A-Za-z0-9_](?:[A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?\Z")
 _TARGET_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,31}\Z")
@@ -105,7 +108,7 @@ class ExtraTarget(BaseModel):
 
 
 class Endpoint(BaseModel):
-    model_config = ConfigDict(frozen=True)
+    model_config = ConfigDict(frozen=True, extra="forbid")
 
     host: str
     port: int = Field(ge=1, le=65535)
@@ -117,7 +120,7 @@ class Settings(BaseModel):
     crafty_url: str
     playit_url: str
     minecraft: Endpoint
-    tunnel: Endpoint | None
+    tunnels: tuple[Endpoint, ...] = ()
     extra_http_targets: tuple[ExtraTarget, ...] = ()
     http_timeout: float = Field(gt=0, le=30)
     protocol_timeout: float = Field(gt=0, le=30)
@@ -127,6 +130,77 @@ class Settings(BaseModel):
     crafty_api_token: str | None = Field(default=None, exclude=True, repr=False)
     http_max_bytes: int = Field(default=65_536, ge=1024, le=1_048_576)
     protocol_max_bytes: int = Field(default=1_048_576, ge=1024, le=2_097_152)
+
+    @property
+    def tunnel(self) -> Endpoint | None:
+        """Compatibility view of the first tunnel for older integrations."""
+        return self.tunnels[0] if self.tunnels else None
+
+
+def tunnels_to_json(tunnels: tuple[Endpoint, ...]) -> str:
+    return json.dumps(
+        [endpoint.model_dump(mode="json") for endpoint in tunnels],
+        separators=(",", ":"),
+        ensure_ascii=True,
+    )
+
+
+def parse_playit_tunnels(raw: object, variable: str = "PLAYIT_TUNNELS") -> tuple[Endpoint, ...]:
+    """Parse canonical tunnel JSON or an API array without exposing targets in errors."""
+    if isinstance(raw, str):
+        if len(raw.encode("utf-8")) > MAX_PLAYIT_TUNNELS_BYTES:
+            raise ConfigError(f"{variable} exceeds the 16 KiB input limit")
+        try:
+            entries = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            raise ConfigError(f"{variable} must be a valid JSON array") from exc
+    else:
+        entries = raw
+    if not isinstance(entries, (list, tuple)):
+        raise ConfigError(f"{variable} must be a JSON array")
+    if len(entries) > MAX_PLAYIT_TUNNELS:
+        raise ConfigError(f"{variable} supports at most {MAX_PLAYIT_TUNNELS} tunnels")
+
+    tunnels: list[Endpoint] = []
+    seen: set[tuple[str, int]] = set()
+    for index, entry in enumerate(entries):
+        item_variable = f"{variable}[{index}]"
+        if not isinstance(entry, dict) or set(entry) != {"host", "port"}:
+            raise ConfigError(f"{item_variable} must contain only host and port")
+        host = entry["host"]
+        port = entry["port"]
+        if not isinstance(host, str):
+            raise ConfigError(f"{item_variable} host must be a string")
+        if type(port) is not int:
+            raise ConfigError(f"{item_variable} port must be an integer")
+        normalized_host = _host(host, f"{item_variable} host")
+        normalized_port = _integer(str(port), f"{item_variable} port", 1, 65535)
+        identity = (normalized_host, normalized_port)
+        if identity in seen:
+            raise ConfigError(f"{variable} contains a duplicate tunnel endpoint")
+        seen.add(identity)
+        tunnels.append(Endpoint(host=normalized_host, port=normalized_port))
+    return tuple(tunnels)
+
+
+def _environment_tunnels(env: Mapping[str, str]) -> tuple[Endpoint, ...]:
+    raw = env.get("PLAYIT_TUNNELS", "")
+    has_canonical = bool(raw.strip())
+    legacy_host = env.get("PLAYIT_TUNNEL_HOST", "").strip()
+    if has_canonical and legacy_host:
+        raise ConfigError("PLAYIT_TUNNELS cannot be combined with legacy tunnel settings")
+    if has_canonical:
+        return parse_playit_tunnels(raw)
+    if not legacy_host:
+        return ()
+    return (
+        Endpoint(
+            host=_host(legacy_host, "PLAYIT_TUNNEL_HOST"),
+            port=_integer(
+                env.get("PLAYIT_TUNNEL_PORT", "25565"), "PLAYIT_TUNNEL_PORT", 1, 65535
+            ),
+        ),
+    )
 
 
 def _extra_targets(env: Mapping[str, str]) -> tuple[ExtraTarget, ...]:
@@ -175,15 +249,6 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
     api_token = env.get("CRAFTY_API_TOKEN", "").strip()
     if len(api_token) > 4096 or not api_token.isprintable():
         raise ConfigError("CRAFTY_API_TOKEN is too long or contains invalid characters")
-    tunnel_host = env.get("PLAYIT_TUNNEL_HOST", "").strip()
-    tunnel = None
-    if tunnel_host:
-        tunnel = Endpoint(
-            host=_host(tunnel_host, "PLAYIT_TUNNEL_HOST"),
-            port=_integer(
-                env.get("PLAYIT_TUNNEL_PORT", "25565"), "PLAYIT_TUNNEL_PORT", 1, 65535
-            ),
-        )
     return Settings(
         crafty_url=_http_url(env.get("CRAFTY_URL", DEFAULT_CRAFTY_URL), "CRAFTY_URL"),
         playit_url=_http_url(env.get("PLAYIT_URL", DEFAULT_PLAYIT_URL), "PLAYIT_URL"),
@@ -193,7 +258,7 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
             ),
             port=_integer(env.get("MINECRAFT_PORT", "25565"), "MINECRAFT_PORT", 1, 65535),
         ),
-        tunnel=tunnel,
+        tunnels=_environment_tunnels(env),
         extra_http_targets=_extra_targets(env),
         http_timeout=_number(
             env.get("HTTP_TIMEOUT_SECONDS", "3"), "HTTP_TIMEOUT_SECONDS", 0.1, 30
@@ -206,7 +271,7 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
             env.get("WIDGET_REFRESH_SECONDS", "30"), "WIDGET_REFRESH_SECONDS", 5, 3600
         ),
         verify_tls=_boolean(env.get("VERIFY_TLS", "false"), "VERIFY_TLS"),
-        crafty_api_token=env.get("CRAFTY_API_TOKEN", "").strip() or None,
+        crafty_api_token=api_token or None,
         http_max_bytes=_integer(
             env.get("HTTP_MAX_BYTES", "65536"), "HTTP_MAX_BYTES", 1024, 1_048_576
         ),

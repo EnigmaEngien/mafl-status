@@ -1,5 +1,7 @@
 "use strict";
 
+const MAX_TUNNELS = 16;
+
 const view = {
   dashboard: document.querySelector(".dashboard"),
   settings: document.querySelector("#settings-view"),
@@ -15,6 +17,8 @@ const view = {
   token: document.querySelector("#crafty-token"),
   tokenState: document.querySelector("#crafty-token-state"),
   clearToken: document.querySelector("#clear-crafty-token"),
+  tunnelRows: document.querySelector("#tunnel-rows"),
+  addTunnel: document.querySelector("#add-tunnel"),
 };
 
 function setView(settingsActive) {
@@ -33,6 +37,7 @@ function setView(settingsActive) {
     view.token.value = "";
     view.fields.disabled = true;
     view.notice.hidden = true;
+    renderTunnelRows([]);
   }
 }
 
@@ -40,6 +45,81 @@ function settingsMessage(message, isError = false) {
   view.notice.textContent = message;
   view.notice.classList.toggle("error", isError);
   view.notice.hidden = false;
+}
+
+function tunnelRow(host = "", port = "") {
+  const row = document.createElement("div");
+  row.className = "tunnel-row";
+  const hostInput = document.createElement("input");
+  hostInput.type = "text";
+  hostInput.className = "tunnel-host";
+  hostInput.placeholder = "Öffentlicher Host";
+  hostInput.spellcheck = false;
+  hostInput.autocomplete = "off";
+  hostInput.value = host;
+  hostInput.setAttribute("aria-label", "Öffentlicher Tunnel-Host");
+  const portInput = document.createElement("input");
+  portInput.type = "number";
+  portInput.className = "tunnel-port";
+  portInput.placeholder = "25565";
+  portInput.min = "1";
+  portInput.max = "65535";
+  portInput.step = "1";
+  portInput.value = port;
+  portInput.setAttribute("aria-label", "Öffentlicher Tunnel-Port");
+  const remove = document.createElement("button");
+  remove.type = "button";
+  remove.className = "tunnel-remove";
+  remove.textContent = "Entfernen";
+  remove.setAttribute("aria-label", "Tunnel entfernen");
+  remove.addEventListener("click", () => row.remove());
+  row.append(hostInput, portInput, remove);
+  return row;
+}
+
+function renderTunnelRows(tunnels) {
+  view.tunnelRows.replaceChildren(
+    ...tunnels.map((tunnel) => tunnelRow(tunnel.host, tunnel.port)),
+  );
+}
+
+function readTunnelRows() {
+  const tunnels = [];
+  for (const row of view.tunnelRows.querySelectorAll(".tunnel-row")) {
+    const host = row.querySelector(".tunnel-host").value.trim();
+    const port = row.querySelector(".tunnel-port").value.trim();
+    if (!host && !port) continue;
+    tunnels.push({ host, port });
+  }
+  return tunnels;
+}
+
+function validateTunnels(tunnels) {
+  if (tunnels.length > MAX_TUNNELS) {
+    return `Maximal ${MAX_TUNNELS} Tunnel sind möglich.`;
+  }
+  const seen = new Set();
+  for (const [index, tunnel] of tunnels.entries()) {
+    const label = `Tunnel ${index + 1}`;
+    if (!tunnel.host) return `${label}: Es fehlt der öffentliche Host.`;
+    if (tunnel.host.startsWith("tcp://") || tunnel.host.includes("//")) {
+      return `${label}: Bitte nur den Hostnamen ohne Protokoll eintragen.`;
+    }
+    if (/[\s/]/.test(tunnel.host)) {
+      return `${label}: Der Host darf keine Leerzeichen oder Pfade enthalten.`;
+    }
+    if (!tunnel.port || !/^\d+$/.test(tunnel.port)) {
+      return `${label}: Es fehlt der öffentliche Port.`;
+    }
+    const port = Number(tunnel.port);
+    if (port < 1 || port > 65535) {
+      return `${label}: Der Port muss zwischen 1 und 65535 liegen.`;
+    }
+    const identity = `${tunnel.host.toLowerCase()}:${port}`;
+    if (seen.has(identity)) return `${label}: Dieser Tunnel ist bereits eingetragen.`;
+    seen.add(identity);
+  }
+  return null;
 }
 
 async function settingsRequest(method, payload) {
@@ -76,6 +156,7 @@ function fillSettings(settings) {
     if (field.type === "checkbox") field.checked = Boolean(value);
     else field.value = value ?? "";
   }
+  renderTunnelRows(Array.isArray(settings.playit_tunnels) ? settings.playit_tunnels : []);
   view.token.value = "";
   view.clearToken.checked = false;
   view.tokenState.textContent = settings.crafty_token_configured
@@ -102,6 +183,12 @@ view.unlockForm.addEventListener("submit", async (event) => {
 
 view.form.addEventListener("submit", async (event) => {
   event.preventDefault();
+  const tunnels = readTunnelRows();
+  const tunnelError = validateTunnels(tunnels);
+  if (tunnelError) {
+    settingsMessage(tunnelError, true);
+    return;
+  }
   view.save.disabled = true;
   view.notice.hidden = true;
   const payload = {};
@@ -111,6 +198,10 @@ view.form.addEventListener("submit", async (event) => {
     else if (field.type === "number") payload[field.name] = Number(field.value);
     else payload[field.name] = field.value;
   }
+  payload.playit_tunnels = tunnels.map((tunnel) => ({
+    host: tunnel.host,
+    port: Number(tunnel.port),
+  }));
   payload.crafty_api_token = view.token.value || null;
   try {
     const settings = await settingsRequest("POST", payload);
@@ -124,6 +215,14 @@ view.form.addEventListener("submit", async (event) => {
   } finally {
     view.save.disabled = false;
   }
+});
+
+view.addTunnel.addEventListener("click", () => {
+  if (view.tunnelRows.querySelectorAll(".tunnel-row").length >= MAX_TUNNELS) {
+    settingsMessage(`Maximal ${MAX_TUNNELS} Tunnel sind möglich.`, true);
+    return;
+  }
+  view.tunnelRows.append(tunnelRow());
 });
 
 view.showDashboard.addEventListener("click", () => setView(false));

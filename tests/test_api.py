@@ -44,6 +44,7 @@ def fixture_snapshot() -> StatusSnapshot:
                 error="not configured",
             ),
         ],
+        tunnels=[],
     )
 
 
@@ -92,9 +93,9 @@ async def test_widget_endpoint_matches_exact_contract(client: httpx.AsyncClient)
         "link": "",
         "items": [
             {"title": "Crafty", "text": "Online", "subtext": "WebUI"},
-            {"title": "Minecraft", "text": "2/10", "subtext": "Spieler online"},
+            {"title": "Minecraft", "text": "Online", "subtext": "LAN"},
             {"title": "Playit", "text": "Online", "subtext": "WebUI"},
-            {"title": "Tunnel", "text": "Nicht konfiguriert", "subtext": "Playit"},
+            {"title": "Tunnels", "text": "Offline", "subtext": "End-to-End"},
         ],
     }
 
@@ -115,8 +116,8 @@ async def test_feature_widget_endpoints(client: httpx.AsyncClient) -> None:
         "link": "",
         "items": [
             {"icon": "server", "text": "Online", "subtext": "Crafty"},
-            {"icon": "link", "text": "Unbekannt", "subtext": "Tunnel verbunden"},
-            {"icon": "globe", "text": "Nicht konfiguriert", "subtext": "Online"},
+            {"icon": "link", "text": "0/0", "subtext": "Tunnels"},
+            {"icon": "globe", "text": "Online", "subtext": "Playit"},
         ],
     }
 

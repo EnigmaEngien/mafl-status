@@ -56,6 +56,7 @@ async def test_settings_require_key(client) -> None:
     assert wrong.status_code == 401
     assert allowed.status_code == 200
     assert allowed.json()["crafty_token_configured"] is False
+    assert allowed.json()["playit_tunnels"] == []
 
 
 @pytest.mark.asyncio
@@ -78,6 +79,113 @@ async def test_settings_can_be_saved_and_reloaded(client) -> None:
     assert reloaded.status_code == 200
     assert reloaded.json()["extra_http_targets"].startswith("fixture=Fixture|")
     assert "synthetic-new-token" not in reloaded.text
+
+
+@pytest.mark.asyncio
+async def test_playit_tunnels_round_trip_preserves_order(client) -> None:
+    test_client, app = client
+    tunnels = [
+        {"host": "Second.Example.", "port": 25566},
+        {"host": "first.example", "port": 25565},
+    ]
+    saved = await test_client.post(
+        "/api/settings",
+        headers={"X-MaFl-Settings-Key": KEY},
+        json=payload(playit_tunnels=tunnels),
+    )
+    assert saved.status_code == 200
+    assert saved.json()["playit_tunnels"] == [
+        {"host": "second.example", "port": 25566},
+        {"host": "first.example", "port": 25565},
+    ]
+    # Legacy mirror fields reflect the first configured tunnel.
+    assert saved.json()["playit_tunnel_host"] == "second.example"
+    assert saved.json()["playit_tunnel_port"] == 25566
+    assert [(t.host, t.port) for t in app.state.monitor._settings.tunnels] == [
+        ("second.example", 25566),
+        ("first.example", 25565),
+    ]
+    assert app.state.monitor._snapshot is None
+
+    reloaded = await test_client.get(
+        "/api/settings", headers={"X-MaFl-Settings-Key": KEY}
+    )
+    assert reloaded.json()["playit_tunnels"] == [
+        {"host": "second.example", "port": 25566},
+        {"host": "first.example", "port": 25565},
+    ]
+
+
+@pytest.mark.asyncio
+async def test_empty_tunnels_array_clears_all_tunnels(client) -> None:
+    test_client, _ = client
+    saved = await test_client.post(
+        "/api/settings",
+        headers={"X-MaFl-Settings-Key": KEY},
+        json=payload(
+            playit_tunnels=[{"host": "one.example", "port": 25565}]
+        ),
+    )
+    assert saved.json()["playit_tunnels"] == [{"host": "one.example", "port": 25565}]
+    cleared = await test_client.post(
+        "/api/settings",
+        headers={"X-MaFl-Settings-Key": KEY},
+        json=payload(playit_tunnels=[]),
+    )
+    assert cleared.status_code == 200
+    assert cleared.json()["playit_tunnels"] == []
+    assert cleared.json()["playit_tunnel_host"] == ""
+    reloaded = await test_client.get(
+        "/api/settings", headers={"X-MaFl-Settings-Key": KEY}
+    )
+    assert reloaded.json()["playit_tunnels"] == []
+
+
+@pytest.mark.asyncio
+async def test_legacy_single_tunnel_payload_still_supported(client) -> None:
+    test_client, _ = client
+    saved = await test_client.post(
+        "/api/settings",
+        headers={"X-MaFl-Settings-Key": KEY},
+        json=payload(playit_tunnel_host="one.example", playit_tunnel_port=30000),
+    )
+    assert saved.status_code == 200
+    assert saved.json()["playit_tunnels"] == [{"host": "one.example", "port": 30000}]
+
+
+@pytest.mark.asyncio
+async def test_invalid_tunnel_payload_is_rejected_without_changes(client, tmp_path: Path) -> None:
+    test_client, app = client
+    store = app.state.settings_store
+    good = await test_client.post(
+        "/api/settings",
+        headers={"X-MaFl-Settings-Key": KEY},
+        json=payload(playit_tunnels=[{"host": "one.example", "port": 25565}]),
+    )
+    assert good.status_code == 200
+    before = store._path.read_bytes()
+    for body in (
+        payload(playit_tunnels=[{"host": "bad host", "port": 25565}]),
+        payload(playit_tunnels=[{"host": "one.example", "port": 0}]),
+        payload(playit_tunnels=[{"host": "one.example", "port": 25565, "note": "x"}]),
+        payload(
+            playit_tunnels=[
+                {"host": f"host-{index}.example", "port": 25565}
+                for index in range(17)
+            ]
+        ),
+    ):
+        response = await test_client.post(
+            "/api/settings",
+            headers={"X-MaFl-Settings-Key": KEY},
+            json=body,
+        )
+        assert response.status_code == 422
+    assert store._path.read_bytes() == before
+    reloaded = await test_client.get(
+        "/api/settings", headers={"X-MaFl-Settings-Key": KEY}
+    )
+    assert reloaded.json()["playit_tunnels"] == [{"host": "one.example", "port": 25565}]
 
 
 @pytest.mark.asyncio

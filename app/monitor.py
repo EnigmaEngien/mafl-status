@@ -12,6 +12,9 @@ from app.checks.minecraft import check_minecraft
 from app.config import Settings
 from app.models import PlayitAgentStatus, ServiceStatus, Status, StatusSnapshot
 
+# Upper bound for parallel public tunnel pings; mirrors the Crafty API limit.
+TUNNEL_CONCURRENCY = 8
+
 
 def aggregate_status(services: list[ServiceStatus]) -> Status:
     configured = [service for service in services if service.status != Status.UNKNOWN]
@@ -63,6 +66,17 @@ class StatusMonitor:
 
     async def _collect(self) -> StatusSnapshot:
         checked_at = datetime.now(timezone.utc)
+        tunnel_semaphore = asyncio.Semaphore(TUNNEL_CONCURRENCY)
+
+        async def bounded_tunnel_check(endpoint):
+            async with tunnel_semaphore:
+                return await check_minecraft(
+                    endpoint,
+                    timeout=self._settings.protocol_timeout,
+                    max_response_bytes=self._settings.protocol_max_bytes,
+                )
+
+        tunnels = self._settings.tunnels
         checks = [
             self._http.check("crafty", "Crafty", self._settings.crafty_url),
             self._http.check("playit", "Playit WebUI", self._settings.playit_url),
@@ -71,11 +85,7 @@ class StatusMonitor:
                 timeout=self._settings.protocol_timeout,
                 max_response_bytes=self._settings.protocol_max_bytes,
             ),
-            check_minecraft(
-                self._settings.tunnel,
-                timeout=self._settings.protocol_timeout,
-                max_response_bytes=self._settings.protocol_max_bytes,
-            ),
+            *(bounded_tunnel_check(endpoint) for endpoint in tunnels),
             self._crafty.check(),
         ]
         checks.extend(
@@ -83,7 +93,39 @@ class StatusMonitor:
             for target in self._settings.extra_http_targets
         )
         results = await asyncio.gather(*checks)
-        crafty, playit, minecraft, tunnel, crafty_metrics = results[:5]
+        crafty, playit, minecraft = results[0], results[1], results[2]
+        tunnel_results = results[3 : 3 + len(tunnels)]
+        crafty_metrics = results[3 + len(tunnels)]
+        extras = results[4 + len(tunnels) :]
+
+        # Synthetic identities only; configured order is preserved regardless
+        # of completion order because asyncio.gather keeps input order.
+        tunnel_services = [
+            ServiceStatus(
+                id=f"tunnel-{index + 1}",
+                name=f"Playit Tunnel {index + 1}",
+                status=result.status,
+                latency_ms=result.latency_ms,
+                checked_at=result.checked_at,
+                error=result.error,
+                minecraft=result,
+            )
+            for index, result in enumerate(tunnel_results)
+        ]
+        tunnel_error = (
+            "not configured"
+            if not tunnels
+            else next(
+                (service.error for service in tunnel_services if service.error), None
+            )
+        )
+        tunnel_service = ServiceStatus(
+            id="tunnel",
+            name="Playit Tunnel (öffentlich)",
+            status=aggregate_status(tunnel_services),
+            checked_at=checked_at,
+            error=tunnel_error,
+        )
         minecraft_service = ServiceStatus(
             id="minecraft",
             name="Minecraft (LAN)",
@@ -93,21 +135,13 @@ class StatusMonitor:
             error=minecraft.error,
             minecraft=minecraft,
         )
-        tunnel_service = ServiceStatus(
-            id="tunnel",
-            name="Playit Tunnel (öffentlich)",
-            status=tunnel.status,
-            latency_ms=tunnel.latency_ms,
-            checked_at=tunnel.checked_at,
-            error=tunnel.error,
-            minecraft=tunnel,
-        )
-        services = [crafty, playit, minecraft_service, tunnel_service, *results[5:]]
+        services = [crafty, playit, minecraft_service, tunnel_service, *extras]
         return StatusSnapshot(
             status=aggregate_status(services),
             checked_at=checked_at,
             refresh_after_seconds=self._settings.widget_refresh_seconds,
             services=services,
+            tunnels=tunnel_services,
             crafty_metrics=crafty_metrics,
             playit_agent=PlayitAgentStatus(checked_at=checked_at),
         )

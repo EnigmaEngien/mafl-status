@@ -40,7 +40,7 @@ Alle Netzwerkprüfungen haben kurze Gesamt-Timeouts und Größenlimits. Öffentl
 | `online` | Der jeweilige direkte Check war erfolgreich. |
 | `offline` | Verbindung, Timeout, Protokoll oder HTTP-Status war nicht erfolgreich. |
 | `degraded` | Mindestens ein konfigurierter Dienst ist offline oder eingeschränkt, aber nicht alle. |
-| `unknown` | Kein Ziel konfiguriert; aktuell insbesondere ein nicht gesetzter öffentlicher Tunnel. |
+| `unknown` | Kein Ziel konfiguriert; insbesondere null konfigurierte öffentliche Tunnel. |
 
 HTTP `2xx`, `3xx`, `401` und `403` belegen die Erreichbarkeit des HTTP-Dienstes. Redirects werden **nicht** verfolgt. Der Playit-HTTP-Check prüft weder den Agent-Login noch die Tunnelverbindung; dafür existiert der unabhängige Tunnel-Ping.
 
@@ -49,6 +49,12 @@ HTTP `2xx`, `3xx`, `401` und `403` belegen die Erreichbarkeit des HTTP-Dienstes.
 Standardziele stammen aus der Umgebung beim Anwendungsstart. Der geschützte Bereich **Einstellungen** erlaubt zusätzlich, MaFl Status' eigene Verbindungen in `/data/settings.json` zu speichern. Diese gespeicherten Werte haben Vorrang vor den Umgebungsdefaults und werden beim Speichern sofort aktiv. Status- und Widget-Requests können keine Ziele auswählen oder verändern.
 
 Für `GET` und `POST /api/settings` ist der Header `X-MaFl-Settings-Key` mit einem einzigartigen `MAFL_SETTINGS_KEY` von mindestens 32 Zeichen erforderlich. Ohne sicheren Schlüssel bleibt die Einstellungs-API deaktiviert. Der Schlüssel wird nicht im Browser gespeichert und nach dem Speichern aus dem Formular entfernt. Die Einstellungen können nur MaFl Status' eigene Datei verändern, niemals Crafty-, Playit-, Umbrel- oder Docker-Ressourcen.
+
+### Öffentliche Playit-Tunnel
+
+`POST /api/settings` akzeptiert `playit_tunnels` als geordnetes JSON-Array mit 0 bis 16 Einträgen der Form `{"host": "…", "port": 25565}`. Ein leeres Array löscht alle Tunnel. Hosts werden wie in der Umgebung normalisiert (Kleinbuchstaben, abschließende Punkte entfernt); Duplikate nach Normalisierung, unbekannte Felder und mehr als 16 Einträge werden abgelehnt. Alte Payloads mit nur `playit_tunnel_host` und `playit_tunnel_port` werden weiterhin akzeptiert und in null oder einen Tunnel umgewandelt; ist `playit_tunnels` vorhanden, ist es maßgeblich. `GET` behält die Legacy-Felder als Spiegel des ersten Tunnels für ältere Clients bei; die neue Oberfläche verwendet ausschließlich das Array.
+
+Gespeicherte Dateien der Version 1 bleiben lesbar und werden nur im Speicher migriert; ein Neustart schreibt sie nicht um. Erst der nächste Benutzer-Speichervorgang persistiert Version 2 mit kanonischem `PLAYIT_TUNNELS`-JSON. Nicht verwandte Einstellungen, Crafty-Token-Verhalten, `0600`-Berechtigungen, atomarer Ersatz, Symlink-Schutz, Strukturvalidierung und Größenlimits bleiben unverändert.
 
 `.env.example` enthält nur nicht-sensitive Beispielwerte; reale Tunneladressen, Tokens und Schlüssel gehören in `.env`, die geschützte Einstellungsseite oder die späteren Umbrel-App-Einstellungen und niemals in Git.
 
@@ -59,8 +65,9 @@ Für `GET` und `POST /api/settings` ist der Header `X-MaFl-Settings-Key` mit ein
 | `PLAYIT_URL` | `http://host.docker.internal:18888` | Gateway-Route der Playit-WebUI |
 | `MINECRAFT_HOST` | `crafty_server_1` | Minecraft-Java-Host im gemeinsamen Umbrel-Netz |
 | `MINECRAFT_PORT` | `25565` | TCP-Port `1–65535` |
-| `PLAYIT_TUNNEL_HOST` | leer | Öffentlicher Tunnel-Host; leer bedeutet `unknown` |
-| `PLAYIT_TUNNEL_PORT` | `25565` | Öffentlicher Tunnel-TCP-Port |
+| `PLAYIT_TUNNELS` | `[]` | Kanonische Tunnel-Liste als JSON-Array `[{'host':'…','port':25565}]`; maximal 16 Einträge, 16 KiB, nur `host` und `port` |
+| `PLAYIT_TUNNEL_HOST` | leer | Veraltet: einzelner Tunnel-Host; wird nur gelesen, wenn `PLAYIT_TUNNELS` fehlt oder leer ist |
+| `PLAYIT_TUNNEL_PORT` | `25565` | Veraltet: TCP-Port des einzelnen Legacy-Tunnels |
 | `EXTRA_HTTP_TARGETS` | leer | Bis zu acht Ziele, Format siehe unten |
 | `HTTP_TIMEOUT_SECONDS` | `3` | Gesamt-Timeout `0,1–30 s` |
 | `PROTOCOL_TIMEOUT_SECONDS` | `4` | Gesamt-Timeout `0,1–30 s` |
@@ -167,12 +174,14 @@ Live-Antwort von `/widgets/status`:
   "link": "",
   "items": [
     {"title": "Crafty", "text": "Online", "subtext": "WebUI"},
-    {"title": "Minecraft", "text": "3/20", "subtext": "Spieler online"},
+    {"title": "Minecraft", "text": "Online", "subtext": "LAN"},
     {"title": "Playit", "text": "Online", "subtext": "WebUI"},
-    {"title": "Tunnel", "text": "Online", "subtext": "End-to-End"}
+    {"title": "Tunnels", "text": "Online", "subtext": "End-to-End"}
   ]
 }
 ```
+
+`Crafty`, `Minecraft` und `Playit` spiegeln jeweils den direkten eigenen Check als binären Erreichbarkeitswert. `Tunnels` ist `Online`, sobald mindestens einer der konfigurierten öffentlichen Tunnel antwortet; ohne konfigurierte Tunnel ist es `Offline`. Spielerzahlen erscheinen bewusst nicht in diesem Widget.
 
 Quellen:
 
@@ -185,7 +194,7 @@ Quellen:
 
 Das Crafty-Widget unter `/widgets/crafty` verwendet `GET /api/v2/servers`, `GET /api/v2/servers/{id}/stats` und `GET /api/v2/crafty/stats`. Ein spezielles Crafty-Benutzerkonto mit Zugriff nur auf die gewünschten Server genügt; ein Admin-Token ist nicht erforderlich. Server- und Spielerwerte beziehen sich ausschließlich auf die für dieses Konto sichtbaren Server. CPU und RAM sind als Werte des **Crafty-Hosts** gekennzeichnet, nicht als Summe der Minecraft-Prozesse. Spielerlisten, Servernamen, interne Pfade und Konfigurationen werden nicht übernommen. Ohne Token oder bei unvollständigen Werten zeigt das Widget `—` beziehungsweise `Unbekannt`.
 
-Das Playit-Widget unter `/widgets/playit` zeigt drei getrennte Werte: `Crafty`, `Tunnel verbunden` und `Online`. Die installierte Playit-WebUI stellt keinen sicheren Agent-Verbindungsstatus bereit; ihr `/config`-Endpunkt wird wegen des enthaltenen Agent-Secrets grundsätzlich nicht abgefragt. Deshalb bleibt `Tunnel verbunden` ehrlich `Unbekannt`. `Online` ist ausschließlich der unabhängige Minecraft-Protocol-Check über die konfigurierte öffentliche Tunneladresse.
+Das Playit-Widget unter `/widgets/playit` zeigt drei getrennte Werte: `Crafty` (direkter Crafty-HTTP-Status), `Tunnels` als Verhältnis `<online>/<gesamt>` über alle konfigurierten öffentlichen Tunnelchecks, zum Beispiel `2/3`, und `Playit` (direkter Playit-WebUI-HTTP-Check, nicht Tunnel- oder LAN-Erreichbarkeit). Ohne konfigurierte Tunnel zeigt es `0/0`. Die installierte Playit-WebUI stellt keinen sicheren Agent-Verbindungsstatus bereit; ihr `/config`-Endpunkt wird wegen des enthaltenen Agent-Secrets grundsätzlich nicht abgefragt, und `playit_agent` wird von keinem Widget verwendet. Jeder Tunnel wird als eigener unabhängiger Minecraft-Java-Statuscheck über seine öffentliche Adresse geprüft; aus LAN-, WebUI- oder anderen Tunnelergebnissen wird nie auf einen Tunnel geschlossen.
 
 Für die spätere Store-Integration werden zusätzlich diese Widgets deklariert:
 

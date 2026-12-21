@@ -68,6 +68,7 @@ class StatusSnapshot(PublicModel):
     checked_at: datetime
     refresh_after_seconds: int = Field(default=30, ge=5, le=3600)
     services: list[ServiceStatus]
+    tunnels: list[ServiceStatus] = []
     crafty_metrics: CraftyMetrics | None = None
     playit_agent: PlayitAgentStatus | None = None
 

@@ -122,8 +122,14 @@
               <label class="field" for="playit-url"><span>Playit-WebUI-URL</span><input id="playit-url" name="playit_url" type="text" required spellcheck="false" placeholder="http://host.docker.internal:18888"></label>
               <label class="field" for="minecraft-host"><span>Minecraft-Host im LAN</span><input id="minecraft-host" name="minecraft_host" type="text" required spellcheck="false" placeholder="crafty_server_1"></label>
               <label class="field" for="minecraft-port"><span>Minecraft-Port</span><input id="minecraft-port" name="minecraft_port" type="number" required min="1" max="65535" step="1"></label>
-              <label class="field" for="tunnel-host"><span>Öffentlicher Playit-Tunnel-Host</span><input id="tunnel-host" name="playit_tunnel_host" type="text" spellcheck="false" placeholder="Leer = nicht konfiguriert"></label>
-              <label class="field" for="tunnel-port"><span>Öffentlicher Tunnel-Port</span><input id="tunnel-port" name="playit_tunnel_port" type="number" required min="1" max="65535" step="1"></label>
+              <div class="field field-wide">
+                <span>Öffentliche Playit-Tunnel</span>
+                <div id="tunnel-rows" class="tunnel-rows"></div>
+                <div class="tunnel-actions">
+                  <button id="add-tunnel" class="secondary-button" type="button">Tunnel hinzufügen</button>
+                  <small>Öffentlicher Host ohne Protokoll oder Pfad; maximal 16 Tunnel.</small>
+                </div>
+              </div>
               <label class="checkbox-field" for="verify-tls"><input id="verify-tls" name="verify_tls" type="checkbox"><span>TLS-Zertifikate streng prüfen</span></label>
             </div>
           </section>
