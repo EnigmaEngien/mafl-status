@@ -127,7 +127,7 @@ def create_app(
     )
     app = FastAPI(
         title="MaFl Status",
-        version="1.1.0",
+        version="1.2.0",
         docs_url=None,
         redoc_url=None,
         openapi_url=None,
